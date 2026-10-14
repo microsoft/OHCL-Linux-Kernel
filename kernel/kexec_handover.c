@@ -604,8 +604,8 @@ static phys_addr_t __init scratch_size_node(int nid)
  */
 static void __init kho_reserve_scratch(void)
 {
+	int nid, i = 0, max_nr_scratch;
 	phys_addr_t addr, size;
-	int nid, i = 0;
 
 	if (!kho_enable)
 		return;
@@ -613,8 +613,8 @@ static void __init kho_reserve_scratch(void)
 	scratch_size_update();
 
 	/* FIXME: deal with node hot-plug/remove */
-	kho_scratch_cnt = nodes_weight(node_states[N_MEMORY]) + 2;
-	size = kho_scratch_cnt * sizeof(*kho_scratch);
+	max_nr_scratch = nodes_weight(node_states[N_MEMORY]) + 2;
+	size = max_nr_scratch * sizeof(*kho_scratch);
 	kho_scratch = memblock_alloc(size, PAGE_SIZE);
 	if (!kho_scratch)
 		goto err_disable_kho;
@@ -649,6 +649,9 @@ static void __init kho_reserve_scratch(void)
 	 */
 	for_each_node_state(nid, N_MEMORY) {
 		size = scratch_size_node(nid);
+		if (!size)
+			continue;
+
 		addr = memblock_alloc_range_nid(size, CMA_MIN_ALIGNMENT_BYTES,
 						0, MEMBLOCK_ALLOC_ACCESSIBLE,
 						nid, true);
@@ -660,13 +663,19 @@ static void __init kho_reserve_scratch(void)
 		i++;
 	}
 
+	/*
+	 * Nodes that needed no scratch were skipped, so fewer areas than
+	 * initially estimated may have been reserved.
+	 */
+	kho_scratch_cnt = i;
+
 	return;
 
 err_free_scratch_areas:
 	for (i--; i >= 0; i--)
 		memblock_phys_free(kho_scratch[i].addr, kho_scratch[i].size);
 err_free_scratch_desc:
-	memblock_free(kho_scratch, kho_scratch_cnt * sizeof(*kho_scratch));
+	memblock_free(kho_scratch, max_nr_scratch * sizeof(*kho_scratch));
 err_disable_kho:
 	pr_warn("Failed to reserve scratch area, disabling kexec handover\n");
 	kho_enable = false;
