@@ -599,6 +599,26 @@ static phys_addr_t __init scratch_size_node(int nid)
 	return round_up(size, CMA_MIN_ALIGNMENT_BYTES);
 }
 
+static int __init kho_reserve_scratch_area(phys_addr_t size, phys_addr_t end,
+					   int nid)
+{
+	phys_addr_t addr;
+
+	if (!size)
+		return 0;
+
+	addr = memblock_alloc_range_nid(size, CMA_MIN_ALIGNMENT_BYTES, 0, end,
+					nid, numa_valid_node(nid));
+	if (!addr)
+		return -ENOMEM;
+
+	kho_scratch[kho_scratch_cnt].addr = addr;
+	kho_scratch[kho_scratch_cnt].size = size;
+	kho_scratch_cnt++;
+
+	return 0;
+}
+
 /**
  * kho_reserve_scratch - Reserve a contiguous chunk of memory for kexec
  *
@@ -610,8 +630,8 @@ static phys_addr_t __init scratch_size_node(int nid)
  */
 static void __init kho_reserve_scratch(void)
 {
-	int nid, i = 0, max_nr_scratch;
-	phys_addr_t addr, size;
+	int nid, max_nr_scratch;
+	phys_addr_t size;
 
 	if (!kho_enable)
 		return;
@@ -629,57 +649,31 @@ static void __init kho_reserve_scratch(void)
 	 * reserve scratch area in low memory for lowmem allocations in the
 	 * next kernel
 	 */
-	size = scratch_size_lowmem;
-	addr = memblock_phys_alloc_range(size, CMA_MIN_ALIGNMENT_BYTES, 0,
-					 ARCH_LOW_ADDRESS_LIMIT);
-	if (!addr)
+	if (kho_reserve_scratch_area(scratch_size_lowmem, ARCH_LOW_ADDRESS_LIMIT,
+				     NUMA_NO_NODE))
 		goto err_free_scratch_desc;
 
-	kho_scratch[i].addr = addr;
-	kho_scratch[i].size = size;
-	i++;
-
 	/* reserve large contiguous area for allocations without nid */
-	size = scratch_size_global;
-	addr = memblock_phys_alloc(size, CMA_MIN_ALIGNMENT_BYTES);
-	if (!addr)
+	if (kho_reserve_scratch_area(scratch_size_global,
+				     MEMBLOCK_ALLOC_ACCESSIBLE, NUMA_NO_NODE))
 		goto err_free_scratch_areas;
-
-	kho_scratch[i].addr = addr;
-	kho_scratch[i].size = size;
-	i++;
 
 	/*
 	 * Loop over nodes that have both memory and are online. Skip
 	 * memoryless nodes, as we can not allocate scratch areas there.
 	 */
 	for_each_node_state(nid, N_MEMORY) {
-		size = scratch_size_node(nid);
-		if (!size)
-			continue;
-
-		addr = memblock_alloc_range_nid(size, CMA_MIN_ALIGNMENT_BYTES,
-						0, MEMBLOCK_ALLOC_ACCESSIBLE,
-						nid, true);
-		if (!addr)
+		if (kho_reserve_scratch_area(scratch_size_node(nid),
+					     MEMBLOCK_ALLOC_ACCESSIBLE, nid))
 			goto err_free_scratch_areas;
-
-		kho_scratch[i].addr = addr;
-		kho_scratch[i].size = size;
-		i++;
 	}
-
-	/*
-	 * Nodes that needed no scratch were skipped, so fewer areas than
-	 * initially estimated may have been reserved.
-	 */
-	kho_scratch_cnt = i;
 
 	return;
 
 err_free_scratch_areas:
-	for (i--; i >= 0; i--)
+	for (int i = 0; i < kho_scratch_cnt; i++)
 		memblock_phys_free(kho_scratch[i].addr, kho_scratch[i].size);
+	kho_scratch_cnt = 0;
 err_free_scratch_desc:
 	memblock_free(kho_scratch, max_nr_scratch * sizeof(*kho_scratch));
 err_disable_kho:
