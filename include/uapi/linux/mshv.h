@@ -295,6 +295,7 @@ struct mshv_get_set_vp_state {
 #define MSHV_CAP_VTL_RETURN_ACTION      0x2
 #define MSHV_CAP_DR6_SHARED             0x3
 #define MSHV_CAP_LOWER_VTL_TIMER_VIRT   0x4
+#define MSHV_CAP_VTL_STATS              0x5
 #define MSHV_MAX_RUN_MSG_SIZE                256
 
 struct mshv_vp_registers {
@@ -328,6 +329,47 @@ struct mshv_vtl_ram_disposition {
 struct mshv_vtl_set_poll_file {
 	__u32 cpu;
 	__u32 fd;
+};
+
+#define MSHV_VTL_STATS_STATE_UNKNOWN	0
+#define MSHV_VTL_STATS_STATE_VTL2		1
+#define MSHV_VTL_STATS_STATE_LOWER_VTL	2
+
+/**
+ * struct mshv_vtl_stats - arguments for MSHV_GET_VTL_STATS
+ * @cpu: Input Linux CPU number.
+ * @flags: Input flags; must be zero.
+ * @state: Last observed MSHV_VTL_STATS_STATE_* software state.
+ * @pad: Reserved; returned as zero.
+ * @to_lower_vtl_count: Number of switches from VTL2 to the lower VTL.
+ * @to_vtl2_count: Number of switches back to VTL2.
+ * @last_to_lower_vtl_ns: CLOCK_MONOTONIC time of the last lower-VTL switch.
+ * @last_to_vtl2_ns: CLOCK_MONOTONIC time of the last switch back to VTL2.
+ * @lower_vtl_total_ns: Total time of completed intervals in the lower VTL.
+ * @lower_vtl_max_ns: Longest completed interval in the lower VTL.
+ * @vtl2_total_ns: Total time of completed intervals in VTL2.
+ * @vtl2_max_ns: Longest completed interval in VTL2.
+ * @snapshot_ns: CLOCK_MONOTONIC timestamp of this snapshot.
+ * @reserved: Reserved for future fields; returned as zero.
+ *
+ * All fields other than @cpu and @flags are output.
+ * Durations are elapsed nanoseconds, not exclusive CPU execution time.
+ */
+struct mshv_vtl_stats {
+	__u32 cpu;
+	__u32 flags;
+	__u32 state;
+	__u32 pad;
+	__u64 to_lower_vtl_count;
+	__u64 to_vtl2_count;
+	__u64 last_to_lower_vtl_ns;
+	__u64 last_to_vtl2_ns;
+	__u64 lower_vtl_total_ns;
+	__u64 lower_vtl_max_ns;
+	__u64 vtl2_total_ns;
+	__u64 vtl2_max_ns;
+	__u64 snapshot_ns;
+	__u64 reserved[4];
 };
 
 struct mshv_vtl_hvcall_setup {
@@ -438,6 +480,7 @@ struct mshv_partition_time {
 #define MSHV_ADD_VTL0_MEMORY	_IOW(MSHV_IOCTL, 0x21, struct mshv_vtl_ram_disposition)
 #define MSHV_SET_POLL_FILE		_IOW(MSHV_IOCTL, 0x25, struct mshv_vtl_set_poll_file)
 #define MSHV_RETURN_TO_LOWER_VTL	_IO(MSHV_IOCTL, 0x27)
+#define MSHV_GET_VTL_STATS	_IOWR(MSHV_IOCTL, 0x46, struct mshv_vtl_stats)
 #define MSHV_GET_VP_REGISTERS		_IOWR(MSHV_IOCTL, 0x05, struct mshv_vp_registers)
 #define MSHV_SET_VP_REGISTERS		_IOW(MSHV_IOCTL, 0x06, struct mshv_vp_registers)
 #define MSHV_VTL_KICK_CPU		_IOW(MSHV_IOCTL, 0x38, struct mshv_kick_cpus)
