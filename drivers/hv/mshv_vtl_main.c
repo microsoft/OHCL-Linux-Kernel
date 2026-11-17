@@ -19,7 +19,10 @@
 #include <linux/context_tracking.h>
 #include <linux/eventfd.h>
 #include <linux/poll.h>
+#include <linux/rcupdate.h>
 #include <linux/file.h>
+#include <linux/seqlock.h>
+#include <linux/timekeeping.h>
 #include <linux/pagemap.h>
 #include <linux/user-return-notifier.h>
 #include <linux/vmalloc.h>
@@ -216,6 +219,16 @@ static union hv_register_vsm_capabilities mshv_vsm_capabilities;
 
 static DEFINE_PER_CPU(struct mshv_vtl_poll_file, mshv_vtl_poll_file);
 static DEFINE_PER_CPU(unsigned long long, num_vtl0_transitions);
+
+struct mshv_vtl_cpu_stats {
+	seqcount_t seq;
+	struct mshv_vtl_stats stats;
+};
+
+static DEFINE_PER_CPU_SHARED_ALIGNED(struct mshv_vtl_cpu_stats, mshv_vtl_cpu_stats) = {
+	.seq = SEQCNT_ZERO(mshv_vtl_cpu_stats.seq),
+};
+
 static DEFINE_PER_CPU(struct mshv_vtl_per_cpu, mshv_vtl_per_cpu);
 static DEFINE_PER_CPU(struct task_struct *, mshv_vtl_thread);
 #if defined(CONFIG_SEV_GUEST)
@@ -303,6 +316,8 @@ mshv_ioctl_check_extension(void __user *user_arg)
 		if (hv_isolation_type_tdx())
 			return mshv_tdx_vtl_ioctl_check_extension(arg);
 		return 0;
+	case MSHV_CAP_VTL_STATS:
+		return 1;
 	}
 
 	return -EOPNOTSUPP;
@@ -1728,6 +1743,59 @@ static int mshv_vtl_ioctl_set_poll_file(struct mshv_vtl_set_poll_file __user *us
 }
 
 
+static void mshv_vtl_record_transition(bool to_lower_vtl)
+{
+	struct mshv_vtl_cpu_stats *cpu_stats = this_cpu_ptr(&mshv_vtl_cpu_stats);
+	struct mshv_vtl_stats *stats = &cpu_stats->stats;
+	bool idle = !rcu_is_watching();
+	bool idle_irqs_on = idle && lockdep_hardirqs_enabled();
+	u64 now, elapsed;
+
+	/*
+	 * The idle paths can call this with RCU not watching. Enable it
+	 * for timekeeping and seqcount instrumentation, not the VTL switch.
+	 * ct_cpuidle_enter() also marks IRQs enabled for lockdep while they
+	 * stay disabled in hardware, so undo and redo that as
+	 * ct_cpuidle_exit() and ct_cpuidle_enter() do.
+	 */
+	if (idle) {
+		if (idle_irqs_on)
+			lockdep_hardirqs_off(_RET_IP_);
+		ct_idle_exit();
+	}
+
+	lockdep_assert_irqs_disabled();
+	now = ktime_get_ns();
+	write_seqcount_begin(&cpu_stats->seq);
+
+	if (to_lower_vtl) {
+		if (stats->state == MSHV_VTL_STATS_STATE_VTL2) {
+			elapsed = now - stats->last_to_vtl2_ns;
+			stats->vtl2_total_ns += elapsed;
+			stats->vtl2_max_ns = max(stats->vtl2_max_ns, elapsed);
+		}
+		stats->to_lower_vtl_count++;
+		stats->last_to_lower_vtl_ns = now;
+		stats->state = MSHV_VTL_STATS_STATE_LOWER_VTL;
+	} else {
+		elapsed = now - stats->last_to_lower_vtl_ns;
+		stats->lower_vtl_total_ns += elapsed;
+		stats->lower_vtl_max_ns = max(stats->lower_vtl_max_ns, elapsed);
+		stats->to_vtl2_count++;
+		stats->last_to_vtl2_ns = now;
+		stats->state = MSHV_VTL_STATS_STATE_VTL2;
+	}
+
+	write_seqcount_end(&cpu_stats->seq);
+	if (idle) {
+		if (idle_irqs_on)
+			lockdep_hardirqs_on_prepare();
+		ct_idle_enter();
+		if (idle_irqs_on)
+			lockdep_hardirqs_on(_RET_IP_);
+	}
+}
+
 noinline void mshv_vtl_return_tdx(void);
 
 void mshv_vtl_return(struct mshv_vtl_cpu_context *vtl0)
@@ -2100,7 +2168,9 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 			tdx_safe_halt();
 		} else {
 			/* Only supports VTL0 */
+			mshv_vtl_record_transition(true);
 			mshv_vtl_return_tdx();
+			mshv_vtl_record_transition(false);
 		}
 
 		mshv_tdx_halt_timer_post(armed);
@@ -2113,13 +2183,17 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 			native_safe_halt();
 		} else {
 			this_cpu_write(mshv_vtl_lower_vtl_ran, true);
+			mshv_vtl_record_transition(true);
 			snp_mshv_vtl_return(target_vtl.use_target_vtl ? target_vtl.target_vtl : 0);
+			mshv_vtl_record_transition(false);
 			this_cpu_inc(num_vtl0_transitions);
 		}
 		return;
 #endif
 	} else {
+		mshv_vtl_record_transition(true);
 		mshv_vtl_return(cpu_ctx);
+		mshv_vtl_record_transition(false);
 	}
 
 	if (hvp)
@@ -3672,6 +3746,31 @@ static long mshv_vtl_ioctl_secure_avic_vtl0_pfn(void __user *user_arg)
 }
 #endif
 
+static long mshv_vtl_ioctl_get_stats(struct mshv_vtl_stats __user *user_stats)
+{
+	struct mshv_vtl_cpu_stats *cpu_stats;
+	struct mshv_vtl_stats stats;
+	unsigned int seq;
+	u32 cpu, flags;
+
+	if (get_user(cpu, &user_stats->cpu) ||
+	    get_user(flags, &user_stats->flags))
+		return -EFAULT;
+	if (flags || cpu >= nr_cpu_ids || !cpu_possible(cpu))
+		return -EINVAL;
+
+	cpu_stats = per_cpu_ptr(&mshv_vtl_cpu_stats, cpu);
+	do {
+		seq = read_seqcount_begin(&cpu_stats->seq);
+		stats = cpu_stats->stats;
+		stats.snapshot_ns = ktime_get_ns();
+	} while (read_seqcount_retry(&cpu_stats->seq, seq));
+	stats.cpu = cpu;
+	stats.flags = flags;
+
+	return copy_to_user(user_stats, &stats, sizeof(stats)) ? -EFAULT : 0;
+}
+
 static long
 mshv_vtl_ioctl(struct file *filp, unsigned int ioctl, unsigned long arg)
 {
@@ -3690,6 +3789,9 @@ mshv_vtl_ioctl(struct file *filp, unsigned int ioctl, unsigned long arg)
 		break;
 	case MSHV_RETURN_TO_LOWER_VTL:
 		ret = mshv_vtl_ioctl_return_to_lower_vtl();
+		break;
+	case MSHV_GET_VTL_STATS:
+		ret = mshv_vtl_ioctl_get_stats((void __user *)arg);
 		break;
 	case MSHV_ADD_VTL0_MEMORY:
 		ret = mshv_vtl_ioctl_add_vtl0_mem(vtl, (void __user *)arg);
