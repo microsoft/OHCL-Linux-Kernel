@@ -222,6 +222,7 @@ static DEFINE_PER_CPU(struct mshv_vtl_per_cpu, mshv_vtl_per_cpu);
 static DEFINE_PER_CPU(struct task_struct *, mshv_vtl_thread);
 #if defined(CONFIG_SEV_GUEST)
 static DEFINE_PER_CPU(bool, mshv_vtl_lower_vtl_ran);
+static DEFINE_PER_CPU(bool, mshv_snp_vtl_return_skipped);
 #endif
 
 static const union hv_input_vtl input_vtl_zero;
@@ -2148,6 +2149,14 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 #if defined(CONFIG_SEV_GUEST)
 		if (unlikely(flags & MSHV_VTL_RUN_FLAG_HALTED)) {
 			native_safe_halt();
+		} else if (unlikely(x2apic_savic_irq_pending())) {
+			/*
+			 * An interrupt for VTL2 is already in the Secure AVIC
+			 * backing page IRR. The hypervisor does not know about
+			 * it and will not switch back to VTL2 for it, so let it
+			 * be delivered before entering the lower VTL.
+			 */
+			this_cpu_write(mshv_snp_vtl_return_skipped, true);
 		} else {
 			this_cpu_write(mshv_vtl_lower_vtl_ran, true);
 			snp_mshv_vtl_return(target_vtl.use_target_vtl ? target_vtl.target_vtl : 0);
@@ -2776,6 +2785,7 @@ static int mshv_vtl_ioctl_return_to_lower_vtl(void)
 				continue;
 			}
 			this_cpu_write(mshv_vtl_lower_vtl_ran, false);
+			this_cpu_write(mshv_snp_vtl_return_skipped, false);
 		}
 #endif
 
@@ -2822,6 +2832,9 @@ static int mshv_vtl_ioctl_return_to_lower_vtl(void)
 			struct mshv_vtl_run *run = mshv_vtl_this_run();
 			bool lower_vtl_ran = this_cpu_read(mshv_vtl_lower_vtl_ran);
 			bool vmsa_handled, synic_handled;
+
+			if (this_cpu_read(mshv_snp_vtl_return_skipped))
+				continue;
 
 			vmsa_handled = mshv_snp_try_handle_exit(run, lower_vtl_ran);
 			synic_handled = mshv_snp_try_handle_synic_message(run, vmsa_handled);
