@@ -365,6 +365,33 @@ static void savic_eoi(void)
 	}
 }
 
+/*
+ * Returns true if this CPU's APIC backing page has a pending interrupt that
+ * would be delivered once interrupts are enabled. Must be called with
+ * interrupts disabled.
+ */
+bool x2apic_savic_irq_pending(void)
+{
+	void *ap;
+	int irr, isr;
+	u32 ppr;
+
+	if (!savic_page)
+		return false;
+
+	ap = this_cpu_ptr(savic_page);
+	irr = apic_find_highest_vector(ap + APIC_IRR);
+	if (irr < 0)
+		return false;
+
+	isr = apic_find_highest_vector(ap + APIC_ISR);
+	ppr = max(apic_get_reg(ap, APIC_TASKPRI) & 0xf0,
+		  isr < 0 ? 0U : (u32)isr & 0xf0);
+
+	return ((u32)irr & 0xf0) > ppr;
+}
+EXPORT_SYMBOL_GPL(x2apic_savic_irq_pending);
+
 void x2apic_savic_init_backing_page(void *ap)
 {
 	u32 apic_id;
