@@ -21,6 +21,7 @@
 #include <linux/poll.h>
 #include <linux/file.h>
 #include <linux/pagemap.h>
+#include <linux/reboot.h>
 #include <linux/user-return-notifier.h>
 #include <linux/vmalloc.h>
 #include <asm/boot.h>
@@ -1160,6 +1161,48 @@ static int mshv_vtl_alloc_context(unsigned int cpu)
 
 static int mshv_vtl_cpuhp_online;
 
+static void mshv_vtl_mask_sint(u32 sint_index)
+{
+	union hv_synic_sint sint;
+
+	sint.as_uint64 = hv_get_msr(HV_MSR_SINT0 + sint_index);
+	if (sint.masked)
+		return;
+
+	sint.masked = true;
+	hv_set_msr(HV_MSR_SINT0 + sint_index, sint.as_uint64);
+}
+
+/*
+ * Stop the hypervisor from using the register page and interception SINT
+ * that mshv_vtl_alloc_context() set up on this CPU. The pages stay
+ * allocated, as user space may still have them mapped.
+ */
+static void mshv_vtl_disable_cpu_state(void)
+{
+	struct hv_register_assoc reg_assoc = {
+		.name = HV_REGISTER_REG_PAGE,
+	};
+	int ret;
+
+	mshv_vtl_mask_sint(HV_SYNIC_INTERCEPTION_SINT_INDEX);
+
+	if (!this_cpu_read(mshv_vtl_per_cpu.reg_page))
+		return;
+
+	ret = hv_call_set_vp_registers(HV_VP_INDEX_SELF, HV_PARTITION_ID_SELF,
+				       1, input_vtl_zero, &reg_assoc);
+	if (ret)
+		pr_warn("CPU %u failed to disable the VTL register page: %d\n",
+			smp_processor_id(), ret);
+}
+
+static int mshv_vtl_offline_cpu(unsigned int cpu)
+{
+	mshv_vtl_disable_cpu_state();
+	return 0;
+}
+
 static int hv_vtl_setup_synic(void)
 {
 	int ret;
@@ -1169,7 +1212,7 @@ static int hv_vtl_setup_synic(void)
 	hv_setup_percpu_vmbus_handler(mshv_vtl_vmbus_isr);
 
 	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "hyperv/vtl:online",
-				mshv_vtl_alloc_context, NULL);
+				mshv_vtl_alloc_context, mshv_vtl_offline_cpu);
 	if (ret < 0) {
 		hv_setup_vmbus_handler(vmbus_isr);
 		return ret;
@@ -1182,9 +1225,49 @@ static int hv_vtl_setup_synic(void)
 
 static void hv_vtl_remove_synic(void)
 {
-	cpuhp_remove_state(mshv_vtl_cpuhp_online);
+	/* The reboot notifier may have removed the state already. */
+	if (mshv_vtl_cpuhp_online)
+		cpuhp_remove_state(mshv_vtl_cpuhp_online);
 	hv_setup_vmbus_handler(vmbus_isr);
 }
+
+static void mshv_vtl_restart_cpu_cleanup(void *unused)
+{
+	mshv_vtl_disable_cpu_state();
+	/* Start the next kernel with the SINT masked, as after a cold boot. */
+	mshv_vtl_mask_sint(VTL2_VMBUS_SINT_INDEX);
+}
+
+/*
+ * The register page is a hypervisor overlay on a page this kernel
+ * allocated. The hypervisor keeps using it until it is disabled, even
+ * after kexec, when the page is free memory to the next kernel. Disable
+ * it, and mask the SINTs, before kexec so the next kernel starts with
+ * this state off, as after a cold boot.
+ *
+ * Kexec calls this with SYS_RESTART while the other CPUs are still
+ * online. OpenHCL stops running VTL0 and CPU moves before it requests
+ * kexec. Removing the hotplug state without callbacks keeps a CPU that
+ * comes online later from setting up a new register page. A plain
+ * restart resets VTL2 anyway, so this does no harm there.
+ */
+static int mshv_vtl_reboot_notify(struct notifier_block *nb,
+				  unsigned long code, void *unused)
+{
+	if (code != SYS_RESTART)
+		return NOTIFY_DONE;
+
+	cpus_read_lock();
+	cpuhp_remove_state_nocalls_cpuslocked(mshv_vtl_cpuhp_online);
+	mshv_vtl_cpuhp_online = 0;
+	on_each_cpu(mshv_vtl_restart_cpu_cleanup, NULL, 1);
+	cpus_read_unlock();
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block mshv_vtl_reboot_nb = {
+	.notifier_call = mshv_vtl_reboot_notify,
+};
 
 static int vtl_get_vp_register(struct hv_register_assoc *reg)
 {
@@ -4548,6 +4631,8 @@ static int __init mshv_vtl_init(void)
 	*/
 	smp_store_release(&in_idle_is_enabled, true);
 
+	register_reboot_notifier(&mshv_vtl_reboot_nb);
+
 	return 0;
 
 free_mem:
@@ -4572,6 +4657,7 @@ static void __exit mshv_vtl_exit(void)
 {
 	struct mshv_vtl_low_range *r, *tmp;
 
+	unregister_reboot_notifier(&mshv_vtl_reboot_nb);
 	ms_hyperv_free_redirected_intr();
 	mshv_free_apicid_to_cpuid_mapping();
 	device_del(mem_dev);
