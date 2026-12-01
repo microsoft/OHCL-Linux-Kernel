@@ -6,6 +6,7 @@
  */
 
 #include <asm/boot.h>
+#include <asm/fpsimd.h>
 #include <asm/mshyperv.h>
 #include <asm/cpu_ops.h>
 
@@ -13,6 +14,9 @@ void mshv_vtl_return_call(struct mshv_vtl_cpu_context *vtl0)
 
 {
 	register u64 x18 asm("x18");
+
+	/* Preserve user state and invalidate CPU ownership before loading VTL0. */
+	fpsimd_save_and_flush_cpu_state();
 
 	x18 = (u64)vtl0->x;
 	/*
