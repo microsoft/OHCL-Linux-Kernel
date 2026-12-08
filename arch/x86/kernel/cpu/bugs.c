@@ -1492,7 +1492,7 @@ static void __init retbleed_apply_mitigation(void)
 
 		if (boot_cpu_data.x86_vendor != X86_VENDOR_AMD &&
 		    boot_cpu_data.x86_vendor != X86_VENDOR_HYGON)
-			pr_err(RETBLEED_UNTRAIN_MSG);
+			pr_warn(RETBLEED_UNTRAIN_MSG);
 
 		mitigate_smt = true;
 		break;
