@@ -25,13 +25,13 @@ jobs:
       KBUILD_BUILD_HOST: nixos
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Need the HEAD commit's timestamp for SOURCE_DATE_EPOCH; depth=1 is sufficient.
           fetch-depth: 1
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v27
+        uses: cachix/install-nix-action@ba0dd844c9180cbf77aa72a116d6fbc515d0e87b # v27
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -121,7 +121,7 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.arch }}-build-run${{ matrix.repro_run }}
           path: release_artifacts/${{ matrix.arch }}/
@@ -132,37 +132,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download x64 run 1 artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: x64-build-run1
           path: compare/x64/run1/
 
       - name: Download x64 run 2 artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: x64-build-run2
           path: compare/x64/run2/
 
       - name: Download cvm-x64 run 1 artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: cvm-x64-build-run1
           path: compare/cvm-x64/run1/
 
       - name: Download cvm-x64 run 2 artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: cvm-x64-build-run2
           path: compare/cvm-x64/run2/
 
       - name: Download arm64 run 1 artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: arm64-build-run1
           path: compare/arm64/run1/
 
       - name: Download arm64 run 2 artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: arm64-build-run2
           path: compare/arm64/run2/
@@ -234,7 +234,7 @@ jobs:
         arch: ['x64', 'arm64']
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up dependencies
         run: |
@@ -258,7 +258,7 @@ jobs:
           $strip perf-"${{ matrix.arch }}"/bin/*
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: perf-${{ matrix.arch }}
           path: perf-${{ matrix.arch }}/
@@ -270,29 +270,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: x64-build-run1
           path: release_artifacts/x64/
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: cvm-x64-build-run1
           path: release_artifacts/cvm-x64/
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: arm64-build-run1
           path: release_artifacts/arm64/
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: perf-x64
           path: perf-x64/
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: perf-arm64
           path: perf-arm64/
@@ -325,7 +325,7 @@ jobs:
           sed -i "s:{{Date}}:${date}:g" MSFT-Merge/release-notes.md
 
       - name: Create a GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           body_path: ${{ github.workspace }}/MSFT-Merge/release-notes.md
           draft: false
