@@ -2970,7 +2970,7 @@ mshv_vtl_ioctl_get_regs(void __user *user_args)
 		return -EFAULT;
 
 	ret = mshv_vtl_get_set_reg(&reg, false, mshv_vsm_capabilities.dr6_shared);
-	if (!ret)
+	if (ret <= 0)
 		goto copy_args; /* No need of hypercall */
 
 	ret = vtl_get_vp_register(&reg);
@@ -3008,7 +3008,7 @@ mshv_vtl_ioctl_set_regs(void __user *user_args)
 		return -EFAULT;
 
 	ret = mshv_vtl_get_set_reg(&reg, true, mshv_vsm_capabilities.dr6_shared);
-	if (!ret)
+	if (ret <= 0)
 		return ret; /* No need of hypercall */
 	ret = vtl_set_vp_register(&reg);
 
