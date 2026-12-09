@@ -2113,7 +2113,9 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 #endif
 	enum TDX_HALT_TIMER armed;
 
-	trace_mshv_vtl_enter_vtl0(cpu_ctx);
+	/* The idle paths call this with RCU not watching; don't trace there. */
+	if (trace_mshv_vtl_enter_vtl0_enabled() && rcu_is_watching())
+		trace_mshv_vtl_enter_vtl0(cpu_ctx);
 #ifndef MSHV_VTL_RUN_FLAG_HALTED
 #define MSHV_VTL_RUN_FLAG_HALTED	0ULL
 #endif
@@ -2193,7 +2195,7 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 		mshv_vtl_record_transition(false);
 	}
 
-	if (hvp)
+	if (hvp && trace_mshv_vtl_exit_vtl0_enabled() && rcu_is_watching())
 		trace_mshv_vtl_exit_vtl0(hvp->vtl_entry_reason, cpu_ctx);
 }
 
