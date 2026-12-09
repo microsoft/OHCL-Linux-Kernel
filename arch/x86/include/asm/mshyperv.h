@@ -249,7 +249,6 @@ void hv_crash_asm_end(void);
 static inline void hv_root_crash_init(void) {}
 #endif  /* CONFIG_MSHV_ROOT && CONFIG_CRASH_DUMP */
 
-int hv_vtl_apicid_to_vp_id(u32 apic_id);
 #else /* CONFIG_HYPERV */
 static inline void hyperv_init(void) {}
 static inline void hyperv_setup_mmu_ops(void) {}
@@ -300,8 +299,6 @@ struct mshv_vtl_cpu_context {
 };
 
 #define MSHV_VTL_RUN_FLAG_HALTED BIT(0)
-
-void __init whv_vtl_init_platform(void);
 
 static inline void hv_vtl_idle(void)
 {
