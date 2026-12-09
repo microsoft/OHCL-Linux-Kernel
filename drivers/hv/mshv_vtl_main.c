@@ -2793,6 +2793,10 @@ static int mshv_vtl_ioctl_return_to_lower_vtl(void)
 		}
 
 		local_irq_save(irq_flags);
+		if (xfer_to_guest_mode_work_pending()) {
+			local_irq_restore(irq_flags);
+			continue;
+		}
 		if (READ_ONCE(mshv_vtl_this_run()->cancel) ||
 		    mshv_pull_proxy_irr(mshv_vtl_this_run())) {
 			local_irq_restore(irq_flags);
