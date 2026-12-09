@@ -588,6 +588,9 @@ int hv_common_cpu_init(unsigned int cpu)
 		 */
 		if (!*hvp)
 			*hvp = kvmalloc(HV_HYP_PAGE_SIZE, GFP_KERNEL | __GFP_ZERO);
+
+		if (*hvp)
+			msr.pfn = virt_to_hvpfn(*hvp);
 	}
 
 	if (!WARN_ON(!(*hvp))) {
@@ -597,7 +600,6 @@ int hv_common_cpu_init(unsigned int cpu)
 			memset(*hvp, 0, PAGE_SIZE);
 		}
 
-		msr.pfn = virt_to_hvpfn(*hvp);
 		msr.enable = 1;
 		hv_set_msr(HV_SYN_REG_VP_ASSIST_PAGE, msr.as_uint64);
 	}
