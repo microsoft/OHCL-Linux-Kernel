@@ -11,10 +11,6 @@ CFLAGS_mshv_tdx_asm_offsets.o  = -DHV_HYPERV_DEFS
 CFLAGS_hv_trace.o = -I$(src)
 CFLAGS_hv_balloon.o = -I$(src)
 
-mshv_root-y			:= mshv_root_main.o mshv_synic.o mshv_portid_table.o \
-						mshv_eventfd.o mshv_msi.o mshv_root_hv_call.o hv_call.o
-mshv_vtl-y			:= mshv_vtl_main.o hv_call.o mshv_tdx.o
-
 $(obj)/mshv_tdx.o: $(obj)/mshv_tdx_asm_offsets.h
 
 $(obj)/mshv_tdx_asm_offsets.h: $(obj)/mshv_tdx_asm_offsets.s FORCE
@@ -22,8 +18,6 @@ $(obj)/mshv_tdx_asm_offsets.h: $(obj)/mshv_tdx_asm_offsets.s FORCE
 
 targets += mshv_tdx_asm_offsets.s
 clean-files += mshv_tdx_asm_offsets.h
-
-obj-$(CONFIG_MSHV_XFER_TO_GUEST_WORK) += xfer_to_guest.o
 
 hv_vmbus-y := vmbus_drv.o \
 		 hv.o connection.o channel.o \
