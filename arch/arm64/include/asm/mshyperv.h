@@ -77,8 +77,6 @@ struct mshv_vtl_cpu_context {
 };
 
 void mshv_vtl_return_call(struct mshv_vtl_cpu_context *vtl0);
-void __init hv_vtl_init_platform(void);
-int __init hv_vtl_early_init(void);
 
 static inline void hv_vtl_idle(void)
 {
