@@ -1982,7 +1982,7 @@ enum TDX_HALT_TIMER {
  * The sequence is
  * - local_irq_save()
  * - Start the timer if necessary.
- * - tdx_halt(irq_disabled=false)
+ * - tdx_halt()
  *   The L0 VMM wakes up vCPU from HLT due to timer interrupt even with
  *   rflags.if=0.
  * - Cancel the timer if timer was started.
@@ -2162,7 +2162,7 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 		}
 
 		if (unlikely(mshv_vtl_this_run()->flags & MSHV_VTL_RUN_FLAG_HALTED)) {
-			tdx_safe_halt();
+			tdx_halt();
 		} else {
 			/* Only supports VTL0 */
 			mshv_vtl_record_transition(true);
