@@ -5,9 +5,6 @@ obj-$(CONFIG_HYPERV_BALLOON)	+= hv_balloon.o
 obj-$(CONFIG_MSHV_ROOT)		+= mshv_root.o
 obj-$(CONFIG_MSHV_VTL)          += mshv_vtl.o
 
-
-CFLAGS_mshv_tdx_asm_offsets.o  = -DHV_HYPERV_DEFS
-
 CFLAGS_hv_trace.o = -I$(src)
 CFLAGS_hv_balloon.o = -I$(src)
 
@@ -31,8 +28,6 @@ mshv_root-$(CONFIG_TRACEPOINTS) += mshv_trace.o
 mshv_vtl-y := mshv_vtl_main.o
 mshv_vtl-$(CONFIG_X86_64)       += mshv_vtl_sidecar.o mshv_tdx.o
 mshv_vtl-$(CONFIG_SEV_GUEST)	+= mshv_vtl_local_maps.o
-
-CFLAGS_mshv_vtl_local_maps.o = -DHV_HYPERV_DEFS
 
 # Code that must be built-in
 obj-$(CONFIG_HYPERV) += hv_common.o
