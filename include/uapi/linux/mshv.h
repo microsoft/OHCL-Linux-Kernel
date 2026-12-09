@@ -468,9 +468,6 @@ struct mshv_partition_time {
 	__u64 tsc;
 } __packed;
 
-#define MSHV_KICK_CPUS_FLAG_WAIT_FOR_CPUS	(1 << 0)
-#define MSHV_KICK_CPUS_FLAG_CANCEL_CPU_RUN	(1 << 1)
-
 #define MSHV_IOCTL 0xB8
 
 #define MSHV_CHECK_EXTENSION    _IOW(MSHV_IOCTL, 0x00, __u32)
