@@ -118,6 +118,21 @@ c630cc37901b   2026-08-14		x86/apic/savic: get GPA for SAVIC page using per_cpu_
 c64edce78dfe   2026-08-31		x86/init: Initialize wall clock in get_rtc_noop() (Cherry-picked from latest-stable: 40f7a9e31999) [Naman Jain <namjain@linux.microsoft.com>]
 1314bb81233d   2026-10-27		Drivers: hv: mshv_vtl: Remove SNP VP assist page dependency [Jenna Goddard <jennagoddard@microsoft.com>]
 ed0291c0f52c   2026-11-02		Remove VP assist page for SNP VMs (Merge of 1314bb81233d) [Hardik Garg <hargar@microsoft.com>]
+30729797b379   2026-12-01		arm64: hyperv: Harden FPSIMD state handling across VTL switches [Naman Jain <namjain@linux.microsoft.com>]
+436de5801101   2026-11-17		mshv_vtl: Add a per-CPU transition statistics ioctl [Naman Jain <namjain@linux.microsoft.com>]
+b1ad9d716256   2026-03-11		x86/hyperv/vtl: disable TSC_ADJUST handling for CONFIG_HYPERV_VTL_MODE [Brian Perkins <brian.perkins@microsoft.com>]
+9079b8231114   2026-12-08		x86/bugs: Downgrade RETBLEED_UNTRAIN_MSG to pr_warn [Hardik Garg <hargar@linux.microsoft.com>]
+0337f79cd769   2026-12-09		Drivers: hv: mshv_vtl: Fix restore partition time ioctl [Naman Jain <namjain@linux.microsoft.com>]
+3538115341bf   2026-12-09		Drivers: hv: hv_common: restore non-root VP assist PFN placement [Hardik Garg <hargar@linux.microsoft.com>]
+ceec2b94f362   2026-12-09		Drivers: hv: mshv_vtl: restore ret <= 0 check in get/set_regs IOCTLs [Hardik Garg <hargar@linux.microsoft.com>]
+bfa6090f3e43   2026-12-09		hyperv: Restore VTL-mode guards for initialization declarations [Naman Jain <namjain@linux.microsoft.com>]
+e21bca79550c   2026-12-09		x86/hyperv: Remove stale declarations added by the 6.18 port [Naman Jain <namjain@linux.microsoft.com>]
+5842f1a81ede   2026-12-09		Drivers: hv: Remove stale Makefile entries from the 6.18 port [Naman Jain <namjain@linux.microsoft.com>]
+ccd88914fba4   2026-12-09		x86/sev: Remove stale SNP declarations added by the 6.18 port [Naman Jain <namjain@linux.microsoft.com>]
+8014f4615d4a   2026-12-09		hyperv: Remove unused HV_HYPERV_DEFS build flags [Naman Jain <namjain@linux.microsoft.com>]
+942a0b0bb45c   2026-12-09		Drivers: hv: mshv_vtl: Recheck pending work with IRQs disabled [Naman Jain <namjain@linux.microsoft.com>]
+40e86786dd2e   2026-12-09		Drivers: hv: mshv_vtl: Keep IRQs disabled after TDX halt [Naman Jain <namjain@linux.microsoft.com>]
+b95599a7086f   2026-12-09		Drivers: hv: mshv_vtl: Don't trace VTL switches while RCU is idle [Naman Jain <namjain@linux.microsoft.com>]
 
 
 Patch series in progress
