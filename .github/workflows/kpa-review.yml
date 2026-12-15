@@ -1,0 +1,236 @@
+name: KPA review
+
+# Reviews every pull request into product/hcl-main/6.18 with KPA (Kernel Patch
+# Assistant): checkpatch, smatch, sparse and Coccinelle on each commit, a
+# staged model review through GitHub Copilot CLI, and a check of every
+# finding against the source. The job posts KPA's comments as one COMMENT
+# review, inline on the changed lines; they are advisory.
+#
+# KPA comes from an internal Azure DevOps repository, which the job reads with
+# its GitHub OIDC token exchanged for a Microsoft Entra token. The workflow
+# does nothing until these repository variables are set:
+#   KPA_PLUGIN_REPO      git URL of the repository that has plugins/kpa
+#   KPA_PLUGIN_REF       commit (or branch) of it to use
+#   KPA_AZURE_CLIENT_ID  client ID of the identity that can read it, with
+#                        federated credentials for this repository's
+#                        pull_request events and for workflow_dispatch on
+#                        product/hcl-main/6.18
+#   KPA_AZURE_TENANT_ID  that identity's tenant
+# and optionally KPA_REVIEW_MODEL (default claude-opus-5.5), KPA_MAX_COMMITS
+# (default 20) and KPA_COPILOT_VERSION. Model calls use the job's token, billed
+# to the organization ("Allow use of Copilot CLI billed to the organization"),
+# or the KPA_COPILOT_TOKEN secret if it's set.
+#
+# Draft pull requests are reviewed once they are marked ready. Pull requests
+# from forks get no Copilot or OIDC token, so they aren't reviewed
+# automatically (kpa-review-fork-note.yml tells their authors): a maintainer
+# can review one with "Run workflow", after checking its changes, because the
+# job builds them. "Run workflow" also re-reviews any pull request.
+
+on:
+  pull_request:
+    branches: [product/hcl-main/6.18]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: number
+
+concurrency:
+  group: kpa-review-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  BASE_BRANCH: product/hcl-main/6.18
+  # smatch also provides sparse.
+  SMATCH_REPO: https://github.com/error27/smatch.git
+  SMATCH_COMMIT: 5189e3fb018b783a26dcb45c02c114c1d1aad290
+
+jobs:
+  kpa:
+    name: KPA review
+    if: >-
+      vars.KPA_PLUGIN_REPO != '' && vars.KPA_PLUGIN_REF != '' &&
+      vars.KPA_AZURE_CLIENT_ID != '' && vars.KPA_AZURE_TENANT_ID != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      pull-requests: read
+      copilot-requests: write
+      id-token: write
+    outputs:
+      pr: ${{ steps.pr.outputs.number }}
+      post: ${{ steps.review.outputs.post }}
+    steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          read -r state base < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" \
+              --jq '[.state, .base.ref] | @tsv')
+          if [ "$base" != "$BASE_BRANCH" ] || [ "$state" != open ]; then
+              echo "::error::Pull request #$PR is $state and targets $base; KPA reviews open pull requests into $BASE_BRANCH."
+              exit 1
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift
+          df -h "$GITHUB_WORKSPACE"
+
+      - name: Check out the pull request
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ steps.pr.outputs.number }}/head
+          path: kernel
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Fetch history to the merge base
+        id: range
+        working-directory: kernel
+        run: |
+          # KPA checks Fixes: tags and blames lines, so it needs full history.
+          for try in 1 2 3; do
+              git fetch --quiet --no-tags --unshallow origin \
+                  "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH" && break
+              [ "$try" -lt 3 ] || exit 1
+              sleep 30
+          done
+          head=$(git rev-parse HEAD)
+          merge_base=$(git merge-base "origin/$BASE_BRANCH" "$head")
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "merge_base=$merge_base" >> "$GITHUB_OUTPUT"
+          echo "Reviewing $(git rev-list --count --no-merges "$merge_base..$head") commits: ${merge_base:0:12}..${head:0:12}"
+
+      - name: Install kernel build and analysis tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+              build-essential flex bison bc libelf-dev libssl-dev libsqlite3-dev coccinelle
+          pipx install --quiet b4
+          src="$RUNNER_TEMP/smatch"
+          git init --quiet "$src"
+          git -C "$src" fetch --quiet --depth 1 "$SMATCH_REPO" "$SMATCH_COMMIT"
+          git -C "$src" checkout --quiet FETCH_HEAD
+          make -C "$src" -j"$(nproc)" -s PREFIX=/usr/local
+          sudo make -C "$src" -s PREFIX=/usr/local install
+          rm -rf "$src"
+          for t in gcc make flex bison bc smatch sparse spatch b4; do
+              printf '%s: %s\n' "$t" "$(command -v "$t" || echo missing)"
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install GitHub Copilot CLI
+        env:
+          VERSION: ${{ vars.KPA_COPILOT_VERSION || '1.0.120' }}
+        run: npm install --global --silent "@github/copilot@$VERSION"
+
+      - name: Fetch KPA
+        env:
+          CLIENT_ID: ${{ vars.KPA_AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ vars.KPA_AZURE_TENANT_ID }}
+          PLUGIN_REPO: ${{ vars.KPA_PLUGIN_REPO }}
+          PLUGIN_REF: ${{ vars.KPA_PLUGIN_REF }}
+        run: |
+          oidc=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          echo "::add-mask::$oidc"
+          # Exchange it for an Azure DevOps token (499b84ac-... is Azure DevOps).
+          response=$(curl -sS "https://login.microsoftonline.com/$TENANT_ID/oauth2/v2.0/token" \
+              --data-urlencode "client_id=$CLIENT_ID" \
+              --data-urlencode "grant_type=client_credentials" \
+              --data-urlencode "client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer" \
+              --data-urlencode "client_assertion=$oidc" \
+              --data-urlencode "scope=499b84ac-1321-427f-aa17-267ca6975798/.default")
+          token=$(jq -r '.access_token // empty' <<<"$response")
+          if [ -z "$token" ]; then
+              subject=$(cut -d. -f2 <<<"$oidc" | tr '_-' '/+' | base64 -d 2>/dev/null | jq -r .sub || true)
+              echo "::error::Entra rejected this job's OIDC token (subject: $subject): $(jq -r '.error_description // .error' <<<"$response" | head -n1)"
+              exit 1
+          fi
+          echo "::add-mask::$token"
+          dest="$RUNNER_TEMP/kpa-source"
+          git init --quiet "$dest"
+          git -C "$dest" -c credential.helper= -c "http.extraheader=Authorization: Bearer $token" \
+              fetch --quiet --depth 1 "$PLUGIN_REPO" "$PLUGIN_REF"
+          git -C "$dest" checkout --quiet FETCH_HEAD -- plugins/kpa
+          echo "KPA from $(git -C "$dest" rev-parse --short=12 FETCH_HEAD)"
+          echo "KPA_PLUGIN=$dest/plugins/kpa" >> "$GITHUB_ENV"
+
+      - name: Run KPA
+        id: review
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.KPA_COPILOT_TOKEN || github.token }}
+          COPILOT_AUTO_UPDATE: 'false'
+          MODEL: ${{ vars.KPA_REVIEW_MODEL || 'claude-opus-5.5' }}
+          MAX_COMMITS: ${{ vars.KPA_MAX_COMMITS || '20' }}
+          BASE: ${{ steps.range.outputs.merge_base }}
+          HEAD_SHA: ${{ steps.range.outputs.head }}
+        run: |
+          review="$RUNNER_TEMP/kpa-review/review.json"
+          mkdir -p "$(dirname "$review")"
+          config="$GITHUB_WORKSPACE/kernel/Microsoft/hcl-x64.config"
+          [ -f "$config" ] || config=""
+          # KPA runs the pull request's build and model-driven tools: keep the
+          # OIDC and Actions runtime tokens away from it.
+          rc=0
+          env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL \
+              -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_RESULTS_URL -u ACTIONS_CACHE_URL \
+              "$KPA_PLUGIN/bin/kpa-github-review" --kernel-dir "$GITHUB_WORKSPACE/kernel" \
+              --base "$BASE" --head "$HEAD_SHA" --output "$review" \
+              --work "$RUNNER_TEMP/kpa-work" ${config:+--config "$config"} \
+              --max-commits "$MAX_COMMITS" --model "$MODEL" || rc=$?
+          if [ -s "$review" ] && [ "$(jq -r .status "$review")" != failed ]; then
+              echo "post=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$rc"
+
+      - name: Keep the review for posting
+        if: steps.review.outputs.post == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kpa-review
+          path: ${{ runner.temp }}/kpa-review/review.json
+          retention-days: 7
+
+  post:
+    name: Post KPA's review
+    needs: kpa
+    if: always() && needs.kpa.outputs.post == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: kpa-review
+          path: ${{ runner.temp }}/kpa-review
+      - name: Post the review
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ needs.kpa.outputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 .github/scripts/kpa-post-review.py --review "$RUNNER_TEMP/kpa-review/review.json" \
+              --pr "$PR" --run-url "$RUN_URL"

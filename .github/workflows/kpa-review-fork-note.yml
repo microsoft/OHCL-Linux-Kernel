@@ -1,0 +1,38 @@
+name: KPA review (fork pull requests)
+
+# kpa-review.yml can't review pull requests from forks automatically: their
+# runs get no Copilot or OIDC token. This tells their authors how to get a
+# KPA review. It runs on pull_request_target with no checkout, so no code
+# from the fork runs.
+
+on:
+  pull_request_target:
+    branches: [product/hcl-main/6.18]
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  note:
+    name: Explain KPA review for forks
+    if: >-
+      vars.KPA_PLUGIN_REPO != '' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- kpa-fork-note -->'
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[].body' \
+              | grep -qF "$marker"; then
+              exit 0
+          fi
+          body="KPA (Kernel Patch Assistant) reviews pull requests into product/hcl-main/6.18 automatically only when their branch is in $GITHUB_REPOSITORY, because pull requests from forks can't use this repository's Copilot access. To get a KPA review, push your branch to $GITHUB_REPOSITORY and open the pull request from there, or ask a maintainer to run the **KPA review** workflow for #$PR.
+
+          $marker"
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" --silent
