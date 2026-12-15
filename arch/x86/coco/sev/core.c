@@ -32,6 +32,7 @@
 #include <asm/stacktrace.h>
 #include <asm/sev.h>
 #include <asm/insn-eval.h>
+#include <asm/irqflags.h>
 #include <asm/fpu/xcr.h>
 #include <asm/processor.h>
 #include <asm/realmode.h>
@@ -1317,17 +1318,29 @@ static int __init report_snp_info(void)
 }
 arch_initcall(report_snp_info);
 
-void snp_mshv_vtl_return(u8 target_vtl)
+void snp_mshv_vtl_return(u8 target_vtl, u32 ghcb_usage, bool idle_halt)
 {
 	struct ghcb *ghcb;
 	struct ghcb_state state;
 
 	ghcb = __sev_get_ghcb(&state);
 	ghcb->protocol_version = ghcb_version;
-	ghcb->ghcb_usage = 2;
+	ghcb->ghcb_usage = ghcb_usage;
 	ghcb->save.reserved_0x0[0] = target_vtl;
 	sev_es_wr_ghcb_msr(__pa(ghcb));
-	VMGEXIT();
+
+	if (idle_halt) {
+		native_halt();
+
+		/*
+		 * A pending Secure AVIC interrupt can prevent the Idle-HLT exit.
+		 * Disarm the unconsumed request before an ordinary HLT can replay it.
+		 */
+		ghcb->ghcb_usage = GHCB_DEFAULT_USAGE;
+	} else {
+		VMGEXIT();
+	}
+
 	__sev_put_ghcb(&state);
 }
 
