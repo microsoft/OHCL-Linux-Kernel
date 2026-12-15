@@ -98,6 +98,7 @@ void noinstr __sev_es_nmi_complete(void)
 	ghcb = __sev_get_ghcb(&state);
 
 	vc_ghcb_invalidate(ghcb);
+	ghcb->ghcb_usage = GHCB_DEFAULT_USAGE;
 	ghcb_set_sw_exit_code(ghcb, SVM_VMGEXIT_NMI_COMPLETE);
 	ghcb_set_sw_exit_info_1(ghcb, 0);
 	ghcb_set_sw_exit_info_2(ghcb, 0);

@@ -2181,9 +2181,14 @@ static void mshv_vtl_switch_to_vtl0_irqoff(void)
 		if (unlikely(flags & MSHV_VTL_RUN_FLAG_HALTED)) {
 			native_safe_halt();
 		} else {
+			bool idle_halt = ms_hyperv.snp_vtl_return_idle_halt;
+			u32 ghcb_usage = idle_halt ? SEV_GHCB_FORMAT_VTL_RETURN_IDLE_HALT :
+						     SEV_GHCB_FORMAT_VTL_RETURN;
+
 			this_cpu_write(mshv_vtl_lower_vtl_ran, true);
 			mshv_vtl_record_transition(true);
-			snp_mshv_vtl_return(target_vtl.use_target_vtl ? target_vtl.target_vtl : 0);
+			snp_mshv_vtl_return(target_vtl.use_target_vtl ? target_vtl.target_vtl : 0,
+					    ghcb_usage, idle_halt);
 			mshv_vtl_record_transition(false);
 			this_cpu_inc(num_vtl0_transitions);
 		}

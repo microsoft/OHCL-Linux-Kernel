@@ -50,7 +50,8 @@ struct ms_hyperv_info {
 		u32 isolation_config_a;
 		struct {
 			u32 paravisor_present : 1;
-			u32 reserved_a1 : 31;
+			u32 snp_vtl_return_idle_halt : 1;
+			u32 reserved_a1 : 30;
 		};
 	};
 	union {

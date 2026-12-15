@@ -192,6 +192,7 @@ static_assert(sizeof(struct mshv_vtl_run) <= 4096);
 
 #define SEV_GHCB_VERSION        1
 #define SEV_GHCB_FORMAT_BASE        0
-#define SEV_GHCB_FORMAT_VTL_RETURN  2
+#define SEV_GHCB_FORMAT_VTL_RETURN		2
+#define SEV_GHCB_FORMAT_VTL_RETURN_IDLE_HALT	3
 
 #endif /* _MSHV_VTL_H */
