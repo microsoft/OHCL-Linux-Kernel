@@ -661,9 +661,13 @@ static struct page *follow_huge_pud(struct vm_area_struct *vma,
 	if (!pud_present(pud))
 		return NULL;
 
+	page = vm_normal_page_pud(vma, addr, pud);
 	if ((flags & FOLL_WRITE) &&
-	    !can_follow_write_pud(pud, pfn_to_page(pfn), vma, flags))
+	    !can_follow_write_pud(pud, page, vma, flags))
 		return NULL;
+
+	if (!page)
+		return ERR_PTR((flags & FOLL_DUMP) ? -EFAULT : -EEXIST);
 
 	pfn += (addr & ~PUD_MASK) >> PAGE_SHIFT;
 	page = pfn_to_page(pfn);
@@ -710,14 +714,19 @@ static struct page *follow_huge_pmd(struct vm_area_struct *vma,
 
 	assert_spin_locked(pmd_lockptr(mm, pmd));
 
-	page = pmd_page(pmdval);
+	page = vm_normal_page_pmd(vma, addr, pmdval);
 	if ((flags & FOLL_WRITE) &&
 	    !can_follow_write_pmd(pmdval, page, vma, flags))
 		return NULL;
 
-	/* Avoid dumping huge zero page */
-	if ((flags & FOLL_DUMP) && is_huge_zero_pmd(pmdval))
-		return ERR_PTR(-EFAULT);
+	if (!page) {
+		/* Avoid dumping the huge zero folio. */
+		if (flags & FOLL_DUMP)
+			return ERR_PTR(-EFAULT);
+		if (!is_huge_zero_pmd(pmdval))
+			return ERR_PTR(-EEXIST);
+		page = pmd_page(pmdval);
+	}
 
 	if (pmd_protnone(*pmd) && !gup_can_follow_protnone(vma, flags))
 		return NULL;
