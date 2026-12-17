@@ -1469,10 +1469,15 @@ static int mshv_vtl_ioctl_add_vtl0_mem(struct mshv_vtl *vtl, void __user *arg)
 	 * This works best when the range is aligned; i.e. both the start and the length.
 	 * Clamp to MAX_FOLIO_ORDER to avoid a WARN in memremap_pages() when the range
 	 * alignment exceeds the maximum supported folio order for this kernel config.
+	 * Also clamp to PMD_ORDER: the huge-fault path maps each registered 2M
+	 * window with vmf_insert_folio_pmd(), which needs a PMD-order folio.
 	 */
-	pgmap->vmemmap_shift = min_t(unsigned long,
-				    count_trailing_zeros(vtl0_mem.start_pfn | vtl0_mem.last_pfn),
-				    MAX_FOLIO_ORDER);
+	pgmap->vmemmap_shift =
+		min_t(unsigned long,
+		      min_t(unsigned long,
+			    count_trailing_zeros(vtl0_mem.start_pfn | vtl0_mem.last_pfn),
+			    MAX_FOLIO_ORDER),
+		      PMD_ORDER);
 	dev_dbg(vtl->module_dev,
 		"Add VTL0 memory: start: 0x%llx, end_pfn: 0x%llx, page order: %lu\n",
 		vtl0_mem.start_pfn, vtl0_mem.last_pfn, pgmap->vmemmap_shift);
@@ -4392,15 +4397,24 @@ static void mshv_vtl_low_set_mapping(struct vm_fault *vmf, struct folio *folio,
 }
 
 /*
- * Huge (PMD/PUD) VTL0 faults map by raw pfn via vmf_insert_pfn_{pmd,pud}().
- * This intentionally avoids vmf_insert_folio_{pmd,pud}(), whose file rmap +
- * RSS bump has no matching teardown here: the zap path skips it because
- * vma_is_special_huge() is true (VM_MIXEDMAP) while vma_is_dax() is false
- * (CONFIG_FS_DAX is off), which otherwise leaks the folio ref/rmap and trips
- * a "Bad rss-counter state" BUG. The pfn mapping carries no such state.
- * GUP still works: add_vtl0_mem() holds a permanent ref on each pgmap folio,
- * so try_grab_folio() (reached via follow_huge_pmd) never sees a zero
- * refcount, avoiding the warning that the plain pfn inserters caused before.
+ * Huge VTL0 faults are mapped 2M in one of two ways:
+ *
+ *  - Registered memory (add_vtl0_mem()) with a PMD-order pgmap folio is
+ *    mapped with vmf_insert_folio_pmd(). The PMD is not special, so
+ *    vm_normal_page_pmd() returns the page and GUP (pin_user_pages() from
+ *    io_uring O_DIRECT etc.) can pin it. The folio ref, file rmap and RSS
+ *    taken here are dropped by zap_huge_pmd(); mshv_vtl_low_may_split()
+ *    keeps the special-huge split path, which does not drop them, away
+ *    from these PMDs.
+ *
+ *  - Unregistered memory is mapped by raw pfn with vmf_insert_pfn_pmd()
+ *    so the CPU relay path still gets 2M without struct pages and
+ *    PageTables stay flat. That PMD is special and GUP fails with
+ *    -EEXIST, like the 4K pte_special path; add_vtl0_mem() zaps it on
+ *    registration so the next fault installs the folio-backed PMD.
+ *
+ * add_vtl0_mem() also holds a permanent ref on each pgmap folio, so
+ * try_grab_folio() never sees a zero refcount.
  */
 static vm_fault_t mshv_vtl_low_huge_fault(struct vm_fault *vmf, unsigned int order)
 {
@@ -4443,16 +4457,26 @@ static vm_fault_t mshv_vtl_low_huge_fault(struct vm_fault *vmf, unsigned int ord
 		 */
 		if (mshv_vtl_low_span_suborder(pfn, pfn + pmd_pfns))
 			return VM_FAULT_FALLBACK;
+		page = mshv_vtl_low_resolve_page(pfn);
+		if (page) {
+			struct folio *folio = page_folio(page);
+
+			/*
+			 * Registered: map the PMD-order pgmap folio so GUP can pin
+			 * it. Sub-PMD folios were filtered out above.
+			 */
+			if (WARN_ON_ONCE(folio_order(folio) != PMD_ORDER ||
+					 &folio->page != page))
+				return VM_FAULT_FALLBACK;
+			mshv_vtl_low_set_mapping(vmf, folio, PMD_SIZE);
+			return vmf_insert_folio_pmd(vmf, folio, write);
+		}
 		/*
-		 * Map 2M by raw pfn whenever the fault is 2M-aligned - do not gate on
-		 * registration. vmf_insert_pfn_pmd() dereferences no struct page, so
-		 * it works before the range is registered and for alias-mapped faults
-		 * whose pfn is not in mshv_vtl_low_ranges. Gating on resolve_page()
-		 * here forced those faults down the order-0 4K path and blew up
-		 * /proc/meminfo PageTables under guest I/O. Unlike vmf_insert_folio_pmd(),
-		 * this holds no per-mapping file rmap/RSS, so the special-huge zap has
-		 * nothing to leak; and add_vtl0_mem() pins each pgmap folio so GUP into
-		 * registered memory keeps try_grab_folio()'s refcount above zero.
+		 * Not registered yet: map 2M by raw pfn. vmf_insert_pfn_pmd()
+		 * dereferences no struct page, so it works for memory that has no
+		 * memmap and for alias-mapped faults whose pfn is not in
+		 * mshv_vtl_low_ranges. Falling back to 4K here instead would blow up
+		 * /proc/meminfo PageTables under guest I/O.
 		 */
 		return vmf_insert_pfn_pmd(vmf, pfn, write);
 
@@ -4477,9 +4501,22 @@ static vm_fault_t mshv_vtl_low_fault(struct vm_fault *vmf)
 	return mshv_vtl_low_huge_fault(vmf, 0);
 }
 
+/*
+ * The VMA is VM_MIXEDMAP, so __split_huge_pmd_locked() treats it as special
+ * huge and drops a folio-backed PMD without undoing its folio ref, rmap and
+ * RSS. Refuse VMA splits that would split a PMD, as device-dax does.
+ */
+static int mshv_vtl_low_may_split(struct vm_area_struct *vma, unsigned long addr)
+{
+	if (!IS_ALIGNED(addr, PMD_SIZE))
+		return -EINVAL;
+	return 0;
+}
+
 static const struct vm_operations_struct mshv_vtl_low_vm_ops = {
 	.fault = mshv_vtl_low_fault,
 	.huge_fault = mshv_vtl_low_huge_fault,
+	.may_split = mshv_vtl_low_may_split,
 };
 
 static int mshv_vtl_low_mmap(struct file *filp, struct vm_area_struct *vma)
