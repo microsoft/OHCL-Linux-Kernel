@@ -1,7 +1,9 @@
 OpenHCL downstream commit stack for Linux 7.3.4
-Branch: user/namjain/openhcl-7.3.4-vpci-lock-replay
+Branch: user/namjain/openhcl-7.3.4-refresh-20261228
 Upstream base: 7595a62d45ee1a2297eafa5f2ef5d0a45142d84d (v7.3.4)
-Inventory cut-off: 038ddf247b5d214776bae876de9897606f24931b
+Inventory cut-off: b66102eb148bd29158c4ad3b82f6ec229101d862
+Product source: product/hcl-main/6.18 at 8892aa61654b8865a87c1843a99b12ae0e15f66e
+Previous product source: 05e9f8e6162edfbb93c97601cc75896dbecb9161
 Order: oldest first; current destination IDs, not old 6.18 source IDs.
 Includes runtime patches, build/configuration integration, and follow-up fixes.
 Tracking-only commits are not extra runtime patches; find the current tracking
@@ -165,6 +167,61 @@ ab824811e77f   2026-08-20    x86/tdx: Release private memory before private->sha
 8e5e74788201   2026-11-19    x86/mm: guard decrypted BSS gap freeing [Naman Jain <namjain@linux.microsoft.com>]
 72beb0a2c9e0   2026-11-23    Microsoft: refresh the 7.3.4 OpenHCL configurations [Naman Jain <namjain@linux.microsoft.com>]
 038ddf247b5d   2026-11-23    iov_iter: allow compatible device pgmaps in extracted bvecs [Naman Jain <namjain@linux.microsoft.com>]
+d4869ccab63a   2026-11-27    MSFT-Merge: Record the partial Hyper-V PCI replay [Naman Jain <namjain@linux.microsoft.com>]
+f8c42494b801   2026-11-27    Drivers: hv: mshv_vtl: Fix restore partition time ioctl [Naman Jain <namjain@linux.microsoft.com>]
+20ac818d406b   2026-11-27    CI: Disable optional Rust perf workloads for the 7.3.4 test release [Naman Jain <namjain@linux.microsoft.com>]
+bf5460522b34   2026-12-01    arm64: hyperv: Harden FPSIMD state handling across VTL switches [Naman Jain <namjain@linux.microsoft.com>]
+8d6bfd5560f6   2026-12-08    ci: Pin OHCL build actions to full commit SHAs [Naman Jain <namjain@linux.microsoft.com>]
+837380f904e9   2026-11-17    mshv_vtl: Add a per-CPU transition statistics ioctl [Naman Jain <namjain@linux.microsoft.com>]
+ea8511b0f648   2026-03-11    x86/hyperv/vtl: disable TSC_ADJUST handling for CONFIG_HYPERV_VTL_MODE [Brian Perkins <brian.perkins@microsoft.com>]
+76375e7f607a   2026-12-08    x86/bugs: Downgrade RETBLEED_UNTRAIN_MSG to pr_warn [Hardik Garg <hargar@linux.microsoft.com>]
+1b1054a46560   2026-12-09    Drivers: hv: mshv_vtl: Fix restore partition time ioctl [Naman Jain <namjain@linux.microsoft.com>]
+745917e4e81e   2026-12-09    Drivers: hv: hv_common: restore non-root VP assist PFN placement [Hardik Garg <hargar@linux.microsoft.com>]
+a2f243f81178   2026-12-09    Drivers: hv: mshv_vtl: restore ret <= 0 check in get/set_regs IOCTLs [Hardik Garg <hargar@linux.microsoft.com>]
+3fc9136ac9fb   2026-12-09    hyperv: Restore VTL-mode guards for initialization declarations [Naman Jain <namjain@linux.microsoft.com>]
+68de1f3dba1f   2026-12-09    x86/hyperv: Remove stale declarations added by the 6.18 port [Naman Jain <namjain@linux.microsoft.com>]
+f5e7b825bf07   2026-12-09    Drivers: hv: Remove stale Makefile entries from the 6.18 port [Naman Jain <namjain@linux.microsoft.com>]
+c7c991b014e8   2026-12-09    x86/sev: Remove stale SNP declarations added by the 6.18 port [Naman Jain <namjain@linux.microsoft.com>]
+46805ebbfc2e   2026-12-09    hyperv: Remove unused HV_HYPERV_DEFS build flags [Naman Jain <namjain@linux.microsoft.com>]
+91fc9e8ce752   2026-12-09    Drivers: hv: mshv_vtl: Recheck pending work with IRQs disabled [Naman Jain <namjain@linux.microsoft.com>]
+1e78cdf06f17   2026-12-09    Drivers: hv: mshv_vtl: Keep IRQs disabled after TDX halt [Naman Jain <namjain@linux.microsoft.com>]
+b66102eb148b   2026-12-09    Drivers: hv: mshv_vtl: Don't trace VTL switches while RCU is idle [Naman Jain <namjain@linux.microsoft.com>]
+
+December 2026 product refresh
+-----------------------------
+Replay every code/CI commit after 05e9f8e6162e through 8892aa61654b
+in product first-parent order. The cherry-pick trailers retain full source IDs.
+The inventory-only 8892aa61654b is represented by this updated 7.3.4 inventory.
+Do not copy the 6.18 hashes into the active destination list.
+
+Destination  <- Source
+bf5460522b34 <- 30729797b379  arm64 FPSIMD state preservation
+8d6bfd5560f6 <- cfbca96ac66f  Pin CI actions to full commit SHAs
+837380f904e9 <- 436de5801101  Per-CPU transition statistics
+ea8511b0f648 <- b1ad9d716256  Disable TSC_ADJUST in VTL mode
+76375e7f607a <- 9079b8231114  RETBLEED warning severity
+1b1054a46560 <- 0337f79cd769  Complete restore-time fix already partially in f8c42494b801
+745917e4e81e <- 3538115341bf  Non-root VP assist PFN placement
+a2f243f81178 <- ceec2b94f362  Register ioctl error handling
+3fc9136ac9fb <- bfa6090f3e43  VTL initialization declaration guards
+68de1f3dba1f <- e21bca79550c  Stale x86 Hyper-V declarations
+f5e7b825bf07 <- 5842f1a81ede  Stale Hyper-V Makefile entries
+c7c991b014e8 <- ccd88914fba4  Stale SNP declarations
+46805ebbfc2e <- 8014f4615d4a  Unused Hyper-V build flags
+91fc9e8ce752 <- 942a0b0bb45c  IRQ-disabled pending-work recheck
+1e78cdf06f17 <- 40e86786dd2e  IRQ-disabled TDX halt return
+b66102eb148b <- b95599a7086f  RCU-safe VTL switch tracing
+
+The 515030087aca / 6ba39d3ab790 merge imports v6.18.64 stable changes,
+not an additional OOT series. Keep the v7.3.4 upstream base. Its Hyper-V
+SynIC field renames, mshv_regions.o integration, and SVSM attestation
+reorganization are already present in this destination.
+
+After this inventory, reapply these reference-branch fixes in order:
+23657a5448fe  Microsoft: Disable unused block integrity support in HCL
+b1667d76227b  Microsoft: Use the legacy 8250 console in HCL kernels
+c262bb8434d3  Drivers: hv: mshv_vtl: Don't enter the lower VTL with a VTL2 interrupt pending
+Use git log after the inventory cut-off for their new destination IDs.
 
 Original source identity for the replayed entries
 ------------------------------------------------
