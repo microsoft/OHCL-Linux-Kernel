@@ -65,13 +65,8 @@ SCHED_FEAT(PARANOID_AVG, false)
  */
 SCHED_FEAT(WAKEUP_PREEMPTION, true)
 
-#ifdef CONFIG_HRTIMER_REARM_DEFERRED
-SCHED_FEAT(HRTICK, true)
-SCHED_FEAT(HRTICK_DL, true)
-#else
 SCHED_FEAT(HRTICK, false)
 SCHED_FEAT(HRTICK_DL, false)
-#endif
 
 /*
  * Decrement CPU capacity based on time not spent running tasks
